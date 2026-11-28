@@ -56,8 +56,10 @@
 #   names the scratch your cluster actually uses for $TMPDIR; if it does not,
 #   set this to your cluster's node-local scratch mount and re-run:
 #     export SCRATCH_BIND_PATHS="/your/node-local/scratch"
-#   Default covers SURF/Snellius (/scratch-local /scratch-shared). Your
-#   HPC_SCRATCH_DIR is always bound too.
+#   Default probes the common conventions: $SCRATCH (e.g. TACC), SURF/Snellius
+#   (/scratch-local, /scratch-shared), and /scratch/$USER (many university
+#   clusters); only existing paths are bound. Your HPC_SCRATCH_DIR is always
+#   bound too.
 #
 # The one per-site value that is NOT an env var is `partition_max_runtime` in
 # config/config.yaml (your partition's MaxTime, in minutes). It lives in config
@@ -231,10 +233,16 @@ fi
 # write there if the scratch MOUNT is bound. Scratch naming is not standardized,
 # so the list is overridable (SCRATCH_BIND_PATHS, space- or comma-separated) and
 # HPC_SCRATCH_DIR is included; we bind only paths that exist, de-duplicated.
-SCRATCH_BIND_PATHS="${SCRATCH_BIND_PATHS:-/scratch-local /scratch-shared}"
+# The default probes the same common conventions as the apptainer-scratch
+# resolver above — SURF/Snellius (/scratch-local, /scratch-shared), sites that
+# export $SCRATCH (e.g. TACC), and the /scratch/$USER layout of many university
+# clusters — so STAR's heavy temp reaches node-local scratch without the user
+# having to set anything on those systems. Non-existent entries are skipped.
+SCRATCH_BIND_PATHS="${SCRATCH_BIND_PATHS:-${SCRATCH:-} /scratch-local /scratch-shared /scratch/${USER:-}}"
 _bound_scratch=""
 for _scratch in ${SCRATCH_BIND_PATHS//,/ } "${HPC_SCRATCH_DIR:-}"; do
-    [[ -z "$_scratch" || ! -d "$_scratch" ]] && continue
+    # Skip empties and the bare "/scratch/" left when $USER is unset.
+    [[ -z "$_scratch" || "$_scratch" == "/scratch/" || ! -d "$_scratch" ]] && continue
     case ",${SING_BIND}," in *",${_scratch},"*) continue ;; esac   # skip duplicates
     SING_BIND="${SING_BIND},${_scratch}"
     _bound_scratch="${_bound_scratch:+${_bound_scratch} }${_scratch}"

@@ -713,6 +713,45 @@ bash run.sh
 The DAG resolver skips everything still on disk and starts at the first
 missing output — typically far past the original failure point.
 
+#### 4. When resume doesn't help: stale or partial outputs
+
+Snakemake decides a rule is already done from one thing: its output **exists
+and is newer than its inputs**. It never inspects the *contents*. The
+profiles in this repo set `rerun-incomplete: true`, so any job Snakemake
+itself recorded as killed mid-write is redone automatically on the next
+`bash run.sh` — that covers the usual interruptions above.
+
+Two cases slip past that safety net, because Snakemake has no "incomplete"
+record for them:
+
+- **Outputs produced outside this workflow run** — e.g. a reference built by
+  hand, copied in, or left over from an earlier clone. There is no metadata
+  marking it partial, so Snakemake trusts it.
+- **`directory()` outputs** (the STAR index, `resources/star_hg38_index`).
+  For a directory output Snakemake checks only that the *directory exists*,
+  not that it is complete. A `genomeGenerate` that was interrupted leaves a
+  directory that looks finished forever.
+
+The tell-tale symptom is a downstream tool failing on a file *inside* an
+output Snakemake believes is done — "could not open", "no such file",
+"truncated", or "size does not agree with size on disk". The fix is to
+**delete that specific output and rerun**; Snakemake rebuilds it from
+scratch.
+
+For the STAR index specifically, a complete index contains `Genome`, `SA`,
+`SAindex`, `genomeParameters.txt`, `sjdbInfo.txt`, and `sjdbList.out.tab`.
+If STAR reports `could not open genome file .../genomeParameters.txt`, the
+index is half-built — remove it and rerun:
+
+```bash
+ls resources/star_hg38_index/            # missing Genome / SA / SAindex / genomeParameters.txt?
+rm -rf resources/star_hg38_index         # (if it is a symlink, delete the link AND its target)
+bash run.sh                              # build_star_index regenerates a complete index
+```
+
+The same delete-and-rerun applies to any single file a tool reports as
+unreadable or truncated: remove it, then `bash run.sh`.
+
 ---
 
 ### HPC tip: where apptainer builds its container images
