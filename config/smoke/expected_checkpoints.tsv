@@ -9,18 +9,27 @@
 # emits (variant_statistics writes filter_summary/chrom_counts/sample_counts/
 # quality_metrics/ts_tv). Per-step filter-removal counts and a Figure-3 source
 # table are NOT produced by the current pipeline and are intentionally absent.
-# Timing/RAM exclude SLURM queue wait and first-time container pulls.
+#
+# Tutorial values measured 2026-11-30 on the FIRST successful full-genome run
+# (SLURM job 29796425; 2 samples SRR28074879/80, 16 CPU / 64 GB genoa, per-job
+# SLURM submission). wall_time is active-compute wall (total span minus idle
+# intervals where zero jobs ran; idle was only 0.3 h, dominated by one 26.9 h
+# per-sample HaplotypeCaller step). peak_ram is the max per-step MaxRSS (STAR
+# alignment). Peak scratch was not recorded (/scratch-local cleaned post-run).
+# Timing/RAM exclude first-time container pulls.
 #
 # metric	smoke_expected	tutorial_expected	check_type
 sample_ids	SRR28074879,SRR28074880	SRR28074879,SRR28074880	match
-input_read_pairs_total	265469	[MEASURE]	match(smoke)/ref(tutorial)
-star_pct_uniquely_mapped	92.09,87.19	[MEASURE]	ref
-joint_all_records	35420	[MEASURE]	match(smoke)/ref(tutorial)
-snp_pass_records	168	[MEASURE]	match(smoke)/ref(tutorial)
-indel_pass_records	8	[MEASURE]	match(smoke)/ref(tutorial)
-final_cds_rsid_records	176	[MEASURE]	match(smoke)/ref(tutorial)
-ts_tv_pre_filter	2.16	[MEASURE]	ref
-ts_tv_post_filter	3.42	[MEASURE]	ref
-wall_time_minutes	17.4	[MEASURE]	ref
-peak_ram_gb	10.4	[MEASURE]	ref
-scratch_disk_gb	1.1	[MEASURE]	ref
+input_read_pairs_total	265469	348326540	match(smoke)/ref(tutorial)
+star_pct_uniquely_mapped	92.09,87.19	88.34,90.00	ref
+joint_all_records	35420	3201316	match(smoke)/ref(tutorial)
+snp_pass_records	168	22793	match(smoke)/ref(tutorial)
+indel_pass_records	8	366	match(smoke)/ref(tutorial)
+final_cds_rsid_records	176	23159	match(smoke)/ref(tutorial)
+ts_tv_pre_filter	2.16	4.32	ref
+ts_tv_post_filter	3.42	3.27	ref
+wall_time_minutes	17.4	2632	ref
+peak_ram_gb	10.4	66.5	ref
+scratch_disk_gb	1.1	n/a	ref
+persistent_results_footprint_gb	n/a	484	ref
+final_output_footprint_gb	n/a	5	ref

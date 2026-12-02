@@ -458,12 +458,18 @@ helpers at the top of `download_refs.sh`). A corrupted, truncated, or silently
 changed file fails loudly instead of poisoning the run, and re-running the script
 skips anything already present and verified.
 
-The two link-rot-prone files — the REDIportal BED and the SnpEff hg38 database —
-are also archived on Zenodo as a permanent fallback. If the upstream host is
-unreachable, the script automatically falls back to the Zenodo copy and verifies
-the same checksum:
+**Every** reference file is also archived in a single consolidated Zenodo record —
+the GTF, the genome FASTA, the Mills indels and dbSNP138 bundle, the REDIportal
+BED, the SnpEff hg38 database, and all container images. If any upstream host
+(EBI, the Broad bucket, REDIportal, quay.io) is unreachable, the script falls back
+to the Zenodo copy and verifies the same pinned checksum, so the workflow stays
+reproducible indefinitely:
 
-> **Zenodo archive (DOI):** https://zenodo.org/records/21030946
+> **Zenodo archive (DOI):** https://doi.org/10.5281/zenodo.24636298
+
+For a fully offline or air-gapped cluster, set `PRESEED_CONTAINERS=1` when running
+`download_refs.sh` to also fetch every container image from the archive up front
+(otherwise Snakemake pulls them from quay.io / Docker Hub on first use).
 
 ---
 

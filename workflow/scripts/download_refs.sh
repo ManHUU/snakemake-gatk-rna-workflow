@@ -8,6 +8,11 @@
 #   3. GATK resource bundle (Mills indels + dbSNP138)
 #   4. REDIportal v2.0 RNA editing database (hg38)
 #   5. SnpEff hg38 annotation database
+#   6. (optional) container images — set PRESEED_CONTAINERS=1 for offline nodes
+#
+# Every file above has a checksum-verified fallback on the authors' Zenodo
+# archive (DOI 10.5281/zenodo.24636298), so the workflow stays reproducible even
+# if an upstream host (EBI, Broad, REDIportal, quay.io) goes offline.
 #
 # Usage:
 #   bash workflow/scripts/download_refs.sh        # run directly
@@ -52,10 +57,15 @@ SHA_MILLS_TBI="6856f5ad5690e1f095960ecee450e26a67f9486a8336aa08be4f599d958c1bac"
 SHA_DBSNP="0ff368a3a4e16fc539be19ddbc58996d7e9a959a50e8597a7de07e217cce8527"
 SHA_DBSNP_IDX="d0c185e0b5b43f3c2587e01c93f0c0dc81754649c0e0de69af64defa74cb33f8"
 SHA_REDI_BED="2716906413d302982f191cbf2f8601d8661be00b756eac6b4278a9f03eadfbf7"
-SHA_SNPEFF_TGZ="420dff0211786de1bd875c4f92b1490f99327c32952cde98c8fc9a8d4d953a59"
+SHA_SNPEFF_TGZ="85b98b561df8fecf59ad3ddd614b32f2d9323ac3b1356d6d7f7a01b7a5f7ed01"
 
-# Zenodo fallback mirror (record 21030946) for the two link-rot-prone files.
-ZENODO="https://zenodo.org/records/21030946/files"
+# Zenodo fallback mirror — the authors' OWN consolidated archive of every pipeline
+# dependency (all references + the SnpEff DB + every container image), published as
+# a single citable record. This is the fallback source for ALL files below, so the
+# workflow stays runnable even if an upstream host (EBI, Broad, REDIportal, quay.io)
+# is unavailable. Retires reliance on the earlier third-party record 21030946.
+# DOI: 10.5281/zenodo.24636298
+ZENODO="https://zenodo.org/records/24636298/files"
 
 # ── Helper functions ─────────────────────────────────────────────────────────
 # verify_sha256 <file> <expected>
@@ -112,6 +122,29 @@ fetch_with_fallback() {
     return 1
 }
 
+# fetch_gz_with_fallback <primary_gz_url> <backup_gz_url> <out_decompressed> <sha256_decompressed>
+#   Like fetch_with_fallback, but each source serves a .gz whose DECOMPRESSED
+#   content must match <sha256_decompressed> (used for GTF/FASTA, whose pinned
+#   checksum is of the unzipped file). Downloads <url> → <out>.gz, gunzips, then
+#   verifies the decompressed file. Skips work if <out> already verifies.
+fetch_gz_with_fallback() {
+    local primary="$1" backup="$2" out="$3" sha="$4" url
+    if [[ -f "$out" ]] && verify_sha256 "$out" "$sha" >/dev/null 2>&1; then
+        echo "  [fetch] already present and verified: $out"
+        return 0
+    fi
+    for url in "$primary" "$backup"; do
+        [[ -z "$url" ]] && continue
+        rm -f "$out" "$out.gz"
+        if download_one "$url" "$out.gz" && gunzip -f "$out.gz" && verify_sha256 "$out" "$sha"; then
+            return 0
+        fi
+        echo "  [fetch] source failed (download/gunzip/checksum): $url"
+    done
+    echo "  ERROR: all sources failed for $out"
+    return 1
+}
+
 echo "Starting reference downloads at $(date)"
 echo "Resources    : $RESOURCES_DIR"
 echo "Editing DB   : $EDITING_DIR"
@@ -123,15 +156,10 @@ echo ""
 # =============================================================================
 echo "[1/5] Downloading Gencode v44 GTF..."
 GTF_OUT="$RESOURCES_DIR/gencode.v44.primary_assembly.annotation.gtf"
-if verify_sha256 "$GTF_OUT" "$SHA_GTF" >/dev/null 2>&1; then
-    echo "  [fetch] already present and verified: $GTF_OUT"
-else
-    download_one \
-        "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/gencode.v44.primary_assembly.annotation.gtf.gz" \
-        "$GTF_OUT.gz"
-    gunzip -f "$GTF_OUT.gz"
-    verify_sha256 "$GTF_OUT" "$SHA_GTF"
-fi
+fetch_gz_with_fallback \
+    "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/gencode.v44.primary_assembly.annotation.gtf.gz" \
+    "$ZENODO/gencode.v44.primary_assembly.annotation.gtf.gz?download=1" \
+    "$GTF_OUT" "$SHA_GTF"
 echo "  Done: $GTF_OUT"
 
 
@@ -140,15 +168,10 @@ echo "  Done: $GTF_OUT"
 # =============================================================================
 echo "[2/5] Downloading GRCh38 primary assembly FASTA..."
 FASTA_OUT="$RESOURCES_DIR/GRCh38.primary_assembly.genome.fa"
-if verify_sha256 "$FASTA_OUT" "$SHA_FASTA" >/dev/null 2>&1; then
-    echo "  [fetch] already present and verified: $FASTA_OUT"
-else
-    download_one \
-        "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/GRCh38.primary_assembly.genome.fa.gz" \
-        "$FASTA_OUT.gz"
-    gunzip -f "$FASTA_OUT.gz"
-    verify_sha256 "$FASTA_OUT" "$SHA_FASTA"
-fi
+fetch_gz_with_fallback \
+    "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_44/GRCh38.primary_assembly.genome.fa.gz" \
+    "$ZENODO/GRCh38.primary_assembly.genome.fa.gz?download=1" \
+    "$FASTA_OUT" "$SHA_FASTA"
 echo "  Done: $FASTA_OUT"
 
 
@@ -161,14 +184,19 @@ echo "[3/5] Downloading GATK resource bundle (Mills indels + dbSNP138)..."
 
 BROAD="https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0"
 
-# No Zenodo mirror needed — the Broad public-data bucket is a stable host.
-fetch_with_fallback "$BROAD/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz" "" \
+# Primary = Broad public-data bucket; fallback = the authors' Zenodo archive
+# (byte-identical mirror, same pinned checksums).
+fetch_with_fallback "$BROAD/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz" \
+    "$ZENODO/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz?download=1" \
     "$RESOURCES_DIR/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz" "$SHA_MILLS"
-fetch_with_fallback "$BROAD/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz.tbi" "" \
+fetch_with_fallback "$BROAD/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz.tbi" \
+    "$ZENODO/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz.tbi?download=1" \
     "$RESOURCES_DIR/Mills_and_1000G_gold_standard.indels.hg38.vcf.gz.tbi" "$SHA_MILLS_TBI"
-fetch_with_fallback "$BROAD/Homo_sapiens_assembly38.dbsnp138.vcf" "" \
+fetch_with_fallback "$BROAD/Homo_sapiens_assembly38.dbsnp138.vcf" \
+    "$ZENODO/Homo_sapiens_assembly38.dbsnp138.vcf?download=1" \
     "$RESOURCES_DIR/Homo_sapiens_assembly38.dbsnp138.vcf" "$SHA_DBSNP"
-fetch_with_fallback "$BROAD/Homo_sapiens_assembly38.dbsnp138.vcf.idx" "" \
+fetch_with_fallback "$BROAD/Homo_sapiens_assembly38.dbsnp138.vcf.idx" \
+    "$ZENODO/Homo_sapiens_assembly38.dbsnp138.vcf.idx?download=1" \
     "$RESOURCES_DIR/Homo_sapiens_assembly38.dbsnp138.vcf.idx" "$SHA_DBSNP_IDX"
 
 echo "  Done: Mills indels and dbSNP138 in $RESOURCES_DIR/"
@@ -251,6 +279,58 @@ else
     fi
 fi
 echo "  Done: SnpEff hg38 database in $SNPEFF_DATA_DIR/"
+
+
+# =============================================================================
+# 6. (OPTIONAL) PRE-SEED CONTAINER IMAGES FROM THE ZENODO ARCHIVE
+#    By default Snakemake pulls each image from quay.io / Docker Hub on first use
+#    and caches it under resources/containers/<md5-of-docker-URI>.simg. If your
+#    compute nodes CANNOT reach those registries (air-gapped / offline HPC), set
+#    PRESEED_CONTAINERS=1 to fetch the exact same images from the Zenodo archive
+#    instead. Images already present are left untouched (a locally pulled image
+#    has a different byte layout and its own hash, which is fine). Missing images
+#    are fetched from Zenodo and sha256-verified against the archived copies.
+# =============================================================================
+if [[ "${PRESEED_CONTAINERS:-0}" == "1" ]]; then
+    echo "[6/6] Pre-seeding container images from Zenodo (PRESEED_CONTAINERS=1)..."
+    CONTAINER_PREFIX="$RESOURCES_DIR/containers"
+    mkdir -p "$CONTAINER_PREFIX"
+    # "<md5-of-docker-URI>.simg  <sha256-of-archived-image>" — names are what
+    # Snakemake's apptainer/singularity cache expects (singularity-prefix).
+    CONTAINER_IMAGES=(
+        "1376880527d35310a6c1522c43b7f3d7 5b13c185eaea7511ccdab80add4f7f006907b8230fab460aae7ce2e40c75ba44"  # fastqc
+        "48b8755eef6c94d4cd06427a87e71244 efeba27c3400c107a53e57c5eaafe2c553241e6edb146ac650ddd68a91d9125f"  # snpeff
+        "4a7d91f19570720be581fa96e70485b9 f02298697867ca080a7bce33d4735f1cafc4dbf27ca1154b60d7055502ec7ac6"  # bcftools
+        "6497473b45f67d8399a002ec8a1a3742 c926401f55503f18cbe57ca6a4f17f007f10136031a47f8caabae80540cac638"  # fastp
+        "67c9bb8eb83d734e80c9674ba8e0554a 2c40ce1b85f59ecfeeccf5b6ac32690f633ea04c04a6cd7c89b0a5f88f5ea4c3"  # star
+        "6b7ff55bf29c2ff437e2efcaf1c441de 29b0c989871fa2b7adf4786ea85d9548df6c071857c3f9e0751f28fa41dc5306"  # gatk
+        "7e00be3fd888feb7b75d562fc23b2210 676d86c7453461fe4fa7cd56c6d0611f6a654e4e3b9d3d05cc32fed3f42588ac"  # sra-tools
+        "b21452397ed5de3f351c89e407819760 a2ac92e4f5ffbe8b628c7ddec1361fa4ea866b19530da94b9c2bb2f7d7088029"  # matplotlib
+        "d2f31dd43e71f59756b166e8bd40333d a26668511573c82e86f99427d90f91a3724bebeebb7e22d5518dfc123fd046b1"  # multiqc
+        "db5512ae7d3514c6cf4e61a1d0c07bed 6ce60183be966c9f3e56c942e73c5eee057bf2bdd954ad2ce4f6d16bdd4f1ab5"  # samtools
+        "e683162cde23dd5d04c368e20c7ec767 a571711c761e102bcb6d0fbe5ff0ee8fa64d45c61062082b9d64cc8a95a6f04a"  # snpsift
+    )
+    for entry in "${CONTAINER_IMAGES[@]}"; do
+        img_md5="${entry%% *}"
+        img_sha="${entry##* }"
+        img_out="$CONTAINER_PREFIX/$img_md5.simg"
+        if [[ -f "$img_out" ]]; then
+            echo "  [preseed] already present (leaving as-is): $img_md5.simg"
+            continue
+        fi
+        if download_one "$ZENODO/$img_md5.simg?download=1" "$img_out" \
+           && verify_sha256 "$img_out" "$img_sha"; then
+            echo "  [preseed] seeded: $img_md5.simg"
+        else
+            rm -f "$img_out"
+            echo "  [preseed] NOTE: could not pre-seed $img_md5.simg — Snakemake will pull it on demand."
+        fi
+    done
+    echo "  Done: container pre-seed."
+else
+    echo "[6/6] Skipping container pre-seed (set PRESEED_CONTAINERS=1 to fetch images"
+    echo "      from Zenodo for offline/air-gapped nodes; otherwise Snakemake pulls them)."
+fi
 
 
 # =============================================================================
