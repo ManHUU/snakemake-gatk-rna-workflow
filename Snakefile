@@ -164,6 +164,9 @@ rule all:
         os.path.join(OUTPUT_DIR, "qc", "multiqc_report.html"),
         # Variant calling – final CDS-filtered VCF with rsIDs
         os.path.join(OUTPUT_DIR, "Final_CDS_rsID.vcf.gz"),
+        # Retained cluster-flagged VCF (records removed by filter_clusters
+        # carry FILTER=SnpCluster; reviewer C-11 / C-13)
+        os.path.join(OUTPUT_DIR, "Final_PASS_noEdit_clusterFlagged.vcf.gz"),
         # SnpEff health-check reports
         os.path.join(OUTPUT_DIR, "Final_annotated_healthCheck.html"),
         os.path.join(OUTPUT_DIR, "Final_CDS_healthCheck.html"),
@@ -196,15 +199,16 @@ Key outputs (under {OUTPUT_DIR}/):
   • qc/multiqc_report.html           read/alignment QC
   • stats/quality_metrics.tsv, stats/ts_tv.tsv, stats/chrom_counts.tsv …
   • stats/*_filter_counts.tsv        variants removed by each filter (before/after)
+  • Final_PASS_noEdit_clusterFlagged.vcf.gz   all records, clustered SNPs flagged
   • stats/figure3_sources.tsv        which VCF feeds each figure panel
   • plots/                           publication-quality figures
 
 Suggested next steps:
   1. Review plots/ and stats/quality_metrics.tsv.
   2. Once you have confirmed the outputs, reclaim disk from the redundant
-     intermediate BAMs/FASTQs (final BAMs and gVCFs are kept):
-        python workflow/scripts/cleanup_intermediates.py            # preview
-        python workflow/scripts/cleanup_intermediates.py --delete   # remove
+     intermediate BAMs/FASTQs (final BAMs, gVCFs and all VCFs are kept):
+        python -I workflow/scripts/cleanup_intermediates.py            # preview
+        python -I workflow/scripts/cleanup_intermediates.py --delete   # remove
 ============================================================
 """)
 

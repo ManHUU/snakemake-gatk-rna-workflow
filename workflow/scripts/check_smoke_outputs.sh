@@ -4,8 +4,9 @@
 #
 # Quantitative acceptance checks for a completed smoke-test run. Distinguishes a
 # genuine EXECUTION FAILURE (missing/unreadable/malformed required output, wrong
-# sample IDs, header-only final VCF) from a completed run. For the FIXED smoke
-# fixture, absence of the expected non-empty variant records fails the test.
+# sample IDs in the final VCF, header-only final VCF) from a completed run. For
+# the FIXED smoke fixture, absence of the expected non-empty variant records
+# fails the test.
 #
 # Usage:
 #   bash workflow/scripts/check_smoke_outputs.sh <results_dir> [expected_checkpoints.tsv]
@@ -17,7 +18,7 @@ set -uo pipefail
 
 OUT="${1:-results_smoke}"
 EXPECTED="${2:-config/smoke/expected_checkpoints.tsv}"
-FASTQ_SMOKE="data/smoke"
+FINAL="$OUT/Final_CDS_rsID.vcf.gz"
 
 fail=0
 pass_msg() { printf "[PASS]  %s\n" "$1"; }
@@ -35,21 +36,37 @@ count_records() {  # robust record count
     if [[ -n "$RT" ]]; then bcf view -H "$vcf" 2>/dev/null | wc -l
     else zcat -f "$vcf" 2>/dev/null | grep -vc '^#'; fi
 }
+vcf_samples() {  # sample IDs from the VCF #CHROM header line, sorted.
+    # Read straight from the (b)gzip header so the check never depends on a
+    # container pull succeeding.
+    local vcf="$1"
+    { zcat -f "$vcf" 2>/dev/null || true; } \
+        | awk -F'\t' '/^#CHROM/{for(i=10;i<=NF;i++)print $i; exit}' | sort
+}
 
 echo "Smoke-test acceptance checks on: $OUT"
 echo "=================================================="
 
-# 1. Expected sample IDs (derived from the fixture FASTQs) all present as inputs.
-if [[ -d "$FASTQ_SMOKE" ]]; then
-    # -L so a symlinked fixture dir (e.g. data/smoke -> shared storage) is followed.
-    samples=$(find -L "$FASTQ_SMOKE" -maxdepth 1 -name '*_1.fastq' -printf '%f\n' 2>/dev/null | sed 's/_1\.fastq$//' | sort)
-    if [[ -n "$samples" ]]; then
-        pass_msg "Fixture samples: $(echo "$samples" | tr '\n' ' ')"
-    else
-        fail_msg "No fixture samples found in $FASTQ_SMOKE (build the fixture first)."
-    fi
+# 1. Sample IDs in the FINAL VCF must equal the expected IDs exactly
+#    (expected_checkpoints.tsv row "sample_ids", smoke column). Checking the
+#    VCF header - not the input FASTQs - catches a run that dropped, renamed or
+#    added a sample anywhere between alignment and the final output.
+expected_ids="$(awk -F'\t' '$1=="sample_ids"{print $2; exit}' "$EXPECTED" 2>/dev/null | tr ',' '\n' | sed '/^$/d' | sort)"
+if [[ -z "$expected_ids" ]]; then
+    fail_msg "no expected sample IDs (row 'sample_ids') in $EXPECTED."
+elif [[ ! -s "$FINAL" ]]; then
+    fail_msg "cannot check sample IDs: final VCF $FINAL is missing."
 else
-    fail_msg "Fixture FASTQ directory $FASTQ_SMOKE missing."
+    observed_ids="$(vcf_samples "$FINAL")"
+    exp_line="$(echo "$expected_ids" | paste -sd, -)"
+    obs_line="$(echo "$observed_ids" | paste -sd, -)"
+    if [[ -z "$observed_ids" ]]; then
+        fail_msg "final VCF has no sample columns (expected: $exp_line)."
+    elif [[ "$observed_ids" == "$expected_ids" ]]; then
+        pass_msg "final VCF sample IDs match expected: $obs_line"
+    else
+        fail_msg "final VCF sample IDs [$obs_line] != expected [$exp_line]."
+    fi
 fi
 
 # 2. Required outputs exist.
@@ -61,6 +78,8 @@ required=(
     "$OUT/Final_CDS_healthCheck.html"
     "$OUT/stats/ts_tv.tsv"
     "$OUT/stats/filter_summary.tsv"
+    "$OUT/Final_PASS_noEdit_clusterFlagged.vcf.gz"
+    "$OUT/Final_PASS_noEdit_clusterFlagged.vcf.gz.tbi"
 )
 for f in "${required[@]}"; do
     if [[ -s "$f" ]]; then pass_msg "present: $f"
@@ -68,7 +87,6 @@ for f in "${required[@]}"; do
 done
 
 # 3. Final VCF parses and is NON-EMPTY (a header-only VCF must not pass).
-FINAL="$OUT/Final_CDS_rsID.vcf.gz"
 if [[ -e "$FINAL" ]]; then
     if gzip -t "$FINAL" 2>/dev/null; then pass_msg "final VCF is valid gzip/bgzip"
     else fail_msg "final VCF is not a valid gzip stream: $FINAL"; fi

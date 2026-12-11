@@ -1,18 +1,25 @@
 # Snakemake GATK RNA-seq Variant Calling Workflow
 
-A reproducible Snakemake pipeline for RNA-seq variant calling following GATK
-Best Practices. Supports both local workstations and HPC/Slurm environments.
+A reproducible Snakemake pipeline for germline-style RNA-seq variant calling
+following GATK Best Practices, for **Linux HPC clusters managed by Slurm** (the
+tested and supported scope). A single Linux workstation can run it through the
+same entry point, but that mode is a secondary option that has not been
+benchmarked; macOS and Windows are not supported.
 Every scientific tool (STAR, GATK, fastp, FastQC, MultiQC, bcftools, SnpEff,
-SnpSift, SRA toolkit) runs inside a pinned Singularity/Apptainer container —
-the only software you install on the host is Snakemake itself.
+SnpSift, SRA toolkit) runs inside a pinned Singularity/Apptainer container; on
+the host you need Linux, Apptainer/Singularity, git and a conda/mamba environment
+for Snakemake.
 
-**At a glance:** GATK Best-Practices RNA-seq variant calling that runs unchanged
-on a local workstation or a SLURM HPC cluster; the only host-side dependency is
-Snakemake — every scientific tool runs from a pinned container.
+**At a glance:** GATK Best-Practices RNA-seq variant calling for Linux/Slurm HPC
+clusters; host requirements are Linux, Apptainer/Singularity, git and a
+conda/mamba environment for Snakemake — every scientific tool runs from a pinned
+container.
+
+**Release used in the manuscript:** [`v1.1.0`](https://github.com/ManHUU/snakemake-gatk-rna-workflow/tree/v1.1.0).
 
 **Contents**
 
-- **[1 · Using the pipeline](#1--using-the-pipeline)** — requirements, what you need to change, and end-to-end walkthroughs for HPC and local.
+- **[1 · Using the pipeline](#1--using-the-pipeline)** — requirements, what you need to change, and end-to-end walkthroughs for Slurm HPC (supported) and a local Linux workstation (secondary, not benchmarked).
 - **[2 · How the workflow works](#2--how-the-workflow-works)** — features, the pipeline and filtering diagrams, and outputs.
 - **[3 · Reference & troubleshooting](#3--reference--troubleshooting)** — repo layout, reference files, configuration, disk/runtime, recovery, and containers.
 
@@ -22,7 +29,12 @@ Snakemake — every scientific tool runs from a pinned container.
 
 ### Requirements
 
-- **Snakemake** — the only host-side software you must install.
+- **Linux (x86_64)** — tested on Rocky/RHEL 9 with Slurm. macOS and Windows are
+  not supported.
+- **Slurm** client (`sbatch`, `squeue`, `sacct`) plus an account/partition for HPC
+  runs — the tested and supported way to run the workflow.
+- **git**, to clone the release.
+- **Snakemake** — installed into its own environment (nothing else to install).
   Install however you prefer:
   ```bash
   conda env create -f workflow/envs/snakemake.yaml      # or: mamba / micromamba
@@ -65,10 +77,10 @@ your own data, see [What you need to change](#what-you-need-to-change).
 > `run.sh` and the download wrappers self-submit their own SLURM jobs — you only
 > launch them.
 
-**1. Clone the repository** (onto scratch is recommended — fast disk, large quota):
+**1. Clone the release** (onto scratch is recommended — fast disk, large quota):
 
 ```bash
-git clone https://github.com/ManHUU/snakemake-gatk-rna-workflow.git
+git clone --branch v1.1.0 https://github.com/ManHUU/snakemake-gatk-rna-workflow.git
 cd snakemake-gatk-rna-workflow
 ```
 
@@ -78,7 +90,7 @@ cd snakemake-gatk-rna-workflow
 > durable copy of references if you reuse them, and copy `results/` off scratch
 > when the run completes.
 
-**2. Install Snakemake** — the only host-side install:
+**2. Install Snakemake** into its own environment:
 
 ```bash
 conda env create -f workflow/envs/snakemake.yaml   # first time only
@@ -129,7 +141,29 @@ bash run.sh --dry-run
 
 You should see all rules for both samples across 24 chromosomes, no errors.
 
-**7. Run** — self-submits an orchestrator job that scatters the per-rule jobs:
+**7. Smoke test (installation check)** — one batch job that builds a miniature
+chr22 fixture, runs the real rules and containers on it, and checks the outputs
+(including that the final VCF contains exactly the two expected sample IDs):
+
+```bash
+mkdir -p logs        # SLURM does not create the --output directory itself
+sbatch --account="$SLURM_ACCOUNT" --partition="$SLURM_PARTITION" \
+       workflow/scripts/run_smoke_test.slurm
+```
+
+It passes when the job ends `COMPLETED` with exit code `0:0` and its log ends
+with `SMOKE TEST PASSED`:
+
+```bash
+sacct -j <jobid> --format=JobID,State,ExitCode,Elapsed,MaxRSS
+tail -n 40 logs/gatk_smoke_<jobid>.log
+```
+
+> Use the `.slurm` entry point on a cluster. `run_smoke_test.sh` is the
+> non-Slurm wrapper; on a login node it refuses to start, because there `run.sh`
+> self-submits and returns before the workflow has finished.
+
+**8. Run** — self-submits an orchestrator job that scatters the per-rule jobs:
 
 ```bash
 bash run.sh
@@ -137,28 +171,33 @@ bash run.sh
 bash run.sh --rerun-triggers mtime
 ```
 
-**8. Monitor:**
+**9. Monitor:**
 
 ```bash
 squeue -u $USER
 tail -f logs/gatk_pipeline_<jobid>.log
 ```
 
-**9. Check outputs** — see [Expected output](#expected-output) below.
+**10. Check outputs** — see [Expected output](#expected-output) below.
 
-**10. (optional) Provenance report** — DAG, runtimes, software/provenance, as
+**11. (optional) Provenance report** — DAG, runtimes, software/provenance, as
 supplementary material (runs locally in seconds):
 
 ```bash
 bash run.sh --report report.html
 ```
 
-#### B. Run on a local workstation — end to end
+#### B. Run on a local Linux workstation (secondary option, not benchmarked)
 
-**1. Clone the repository:**
+> The protocol is validated on Linux Slurm clusters (track A). The same entry
+> point can run everything on one Linux machine, but runtime and memory have not
+> been benchmarked in this mode; the STAR alignment step alone peaked at 66.5 GiB
+> in the tested HPC run, so a workstation needs well over 64 GB of RAM.
+
+**1. Clone the release:**
 
 ```bash
-git clone https://github.com/ManHUU/snakemake-gatk-rna-workflow.git
+git clone --branch v1.1.0 https://github.com/ManHUU/snakemake-gatk-rna-workflow.git
 cd snakemake-gatk-rna-workflow
 ```
 
@@ -194,7 +233,13 @@ bash run.sh --dry-run
 > assume it's an HPC submit node and ask for `SLURM_ACCOUNT`/`SLURM_PARTITION`.
 > Force a plain local run: `export FORCE_LOCAL=1`.
 
-**6. Run** — uses 8 cores by default (change in `workflow/profiles/local/config.yaml`):
+**6. (optional) Smoke test** — runs in the foreground and checks outputs when done:
+
+```bash
+bash workflow/scripts/run_smoke_test.sh
+```
+
+**7. Run** — uses 8 cores by default (change in `workflow/profiles/local/config.yaml`):
 
 ```bash
 bash run.sh
@@ -209,9 +254,9 @@ bash run.sh
 # Detach with Ctrl+A then D; reattach later with: screen -r gatk_run
 ```
 
-**7. Check outputs** — see [Expected output](#expected-output) below.
+**8. Check outputs** — see [Expected output](#expected-output) below.
 
-**8. (optional) Provenance report:** `bash run.sh --report report.html`
+**9. (optional) Provenance report:** `bash run.sh --report report.html`
 
 #### Expected output
 
@@ -256,7 +301,7 @@ results/
 - CDS-only filter: retains coding variants (missense, frameshift, stop, etc.)
 - rsID annotation from dbSNP138
 - Publication-quality figures (6 plots, PNG + PDF)
-- Runs locally or on Slurm HPC with no code changes
+- Built and tested for Linux/Slurm HPC; a single Linux workstation can run the same code (not benchmarked)
 
 ---
 
@@ -329,7 +374,7 @@ flowchart TD
 
     EDIT["remove_rna_editing\nbcftools view -T\nexclude REDIportal hg38 known A-to-I sites\n→ Final_PASS_noEdit.vcf.gz"]
 
-    CLUSTER["filter_clusters\nGATK VariantFiltration\nexclude dense clusters\nwindow=35 bp, min=3 variants\n→ Final_clean.vcf.gz"]
+    CLUSTER["filter_clusters\nGATK VariantFiltration\nflag dense SNP clusters (kept)\n→ Final_PASS_noEdit_clusterFlagged.vcf.gz\nwindow=35 bp, min=3 SNPs\nPASS-only → Final_clean.vcf.gz"]
 
     subgraph ANNOTATION["Annotation"]
         direction TB
@@ -358,6 +403,7 @@ flowchart TD
 | `results/Joint_all.vcf.gz` | Raw joint-called variants (pre-filter) |
 | `results/Final_PASS.vcf.gz` | Hard-filtered PASS variants |
 | `results/Final_PASS_noEdit.vcf.gz` | RNA editing sites removed |
+| `results/Final_PASS_noEdit_clusterFlagged.vcf.gz` | All records after RNA-editing exclusion; clustered SNPs carry `FILTER=SnpCluster` (retained) |
 | `results/Final_clean.vcf.gz` | Dense clusters removed |
 | `results/Final_annotated.vcf.gz` | SnpEff functional annotation |
 | `results/Final_CDS.vcf.gz` | Coding variants only |
@@ -411,7 +457,14 @@ flowchart TD
 │       ├── make_units.sh              # Generate config/units.tsv from a FASTQ dir (run once)
 │       ├── download_GSE256519.sh      # Download example test data (SRA)
 │       ├── download_GSE256519.slurm   # SLURM wrapper for the test-data download
+│       ├── run_smoke_test.slurm       # Smoke test — HPC entry point (sbatch)
+│       ├── run_smoke_test.sh          # Smoke test — non-Slurm wrapper
+│       ├── check_smoke_outputs.sh     # Smoke-test acceptance checks
+│       ├── make_resource_manifest.sh  # Writes resources/resource_manifest.tsv
+│       ├── cleanup_intermediates.py   # Explicit, preview-first intermediate cleanup
+│       ├── plot_figure3_tstv.py       # Manuscript Figure 3 E–F from stats/ts_tv.tsv
 │       └── visualize_variants.py      # Variant visualization script
+├── docs/provenance/                   # Resource manifest of the tested run
 ├── resources/                         # Reference files (not tracked by git)
 └── data/                              # Input FASTQ files (not tracked by git)
 ```
@@ -467,9 +520,28 @@ reproducible indefinitely:
 
 > **Zenodo archive (DOI):** https://doi.org/10.5281/zenodo.24636298
 
-For a fully offline or air-gapped cluster, set `PRESEED_CONTAINERS=1` when running
-`download_refs.sh` to also fetch every container image from the archive up front
-(otherwise Snakemake pulls them from quay.io / Docker Hub on first use).
+Pre-loading the container images from Zenodo is **optional**. By default
+Snakemake pulls each image from quay.io / Docker Hub on first use. For an
+offline or air-gapped cluster, set `PRESEED_CONTAINERS=1` when running
+`download_refs.sh` to fetch every image from the archive up front instead:
+
+```bash
+PRESEED_CONTAINERS=1 bash workflow/scripts/download_refs.sh
+```
+
+#### Resource manifest (provenance)
+
+`workflow/scripts/make_resource_manifest.sh` records, for every reference
+resource, its role, assembly/release, source URL, chromosome naming, the sha256
+of the file in use, the sha256 pinned in `download_refs.sh` (identical to the
+Zenodo copy) and whether they match. It writes `resources/resource_manifest.tsv`:
+
+```bash
+bash workflow/scripts/make_resource_manifest.sh
+```
+
+The manifest generated for the tested run of the manuscript is committed at
+[`docs/provenance/resource_manifest_tested_run.tsv`](docs/provenance/resource_manifest_tested_run.tsv).
 
 ---
 
@@ -630,20 +702,30 @@ check your quota with `myquota`.
 
 #### Cleaning up after a run
 
-Once `Final_CDS_rsID.vcf.gz` and the QC reports are in place, the intermediate
-BAMs are safe to delete:
+Intermediate BAMs and per-sample gVCFs are kept by default so a run can be
+resumed or inspected. Cleanup is a separate, explicit action that only previews
+by default. Run it **after** the run has completed and you have verified the
+final VCFs + indexes, QC reports, `stats/` and provenance (safe stopping point 2):
 
 ```bash
-rm results/*.sorted.bam results/*.sorted.bam.bai
-rm results/*.markdup.bam results/*.markdup.bam.bai results/*.markdup_metrics.txt
-rm results/*.markdup.filtered.bam results/*.markdup.filtered.bam.bai
-rm results/*.split.bam results/*.split.bai
-rm results/*.BQSR.bam results/*.BQSR.bai
-rm results/*.recal_data.table
+python -I workflow/scripts/cleanup_intermediates.py            # preview the exact files
+python -I workflow/scripts/cleanup_intermediates.py --delete   # delete them
 ```
 
-Keep the GVCFs (`*.g.vcf.gz`) and the genomicsdb workspace if you want to
-add samples later without re-running per-sample steps.
+| | Files (relative to `results/`) |
+|---|---|
+| **Eligible for cleanup** | `{sample}.sorted.bam(.bai)`, `{sample}.markdup.bam(.bai)`, `{sample}.markdup.filtered.bam(.bai)`, `{sample}.split.bam`, `{sample}.split.bai`, `trimmed/{sample}_1.trimmed.fastq`, `trimmed/{sample}_2.trimmed.fastq` (single-end: `trimmed/{sample}.trimmed.fastq`) |
+| **Always retained** | `{sample}.BQSR.bam/.bai`, `{sample}.recal_data.table`, `{sample}.g.vcf.gz/.tbi`, `{sample}.Log.final.out`, `{sample}.markdup_metrics.txt`, `trimmed/{sample}_fastp.{html,json}`; `Joint_all`, `Final_PASS`, `Final_PASS_noEdit`, `Final_PASS_noEdit_clusterFlagged`, `Final_clean`, `Final_annotated`, `Final_CDS`, `Final_CDS_rsID` (`.vcf.gz` + `.tbi`); `qc/`, `stats/`, `plots/`, `*_healthCheck.html`, `logs/`, `config/` |
+
+A sample's files are only offered once its `{sample}.g.vcf.gz` and `.tbi` exist.
+**What reruns after deletion:** nothing, as long as the retained files stay in
+place — Snakemake does not rebuild a missing intermediate when every downstream
+output exists. Deleted files are rebuilt only if a step that consumes them has
+to run again (for example after a change to SplitNCigarReads/BQSR/HaplotypeCaller
+settings, `--forcerun`, or deleting a BQSR BAM). The sample is then reprocessed
+from the raw FASTQs (`fastp_trim` → `star_align` → `mark_duplicates` →
+`filter_standard_contigs` → `split_n_cigar_reads` → …). Cohort steps only need
+the retained gVCFs. Keep the raw FASTQs archived.
 
 ---
 

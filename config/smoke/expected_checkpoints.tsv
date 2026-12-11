@@ -5,10 +5,11 @@
 # the fixed fixture/release; "ref" = expected to vary with biology.
 #
 # Smoke values measured 2026-11-16 on a from-scratch run (chr22 fixture, 2
-# samples, 16 CPU / 64 GB genoa). These assert only what the published pipeline
-# emits (variant_statistics writes filter_summary/chrom_counts/sample_counts/
-# quality_metrics/ts_tv). Per-step filter-removal counts and a Figure-3 source
-# table are NOT produced by the current pipeline and are intentionally absent.
+# samples, one batch job with 16 CPU / 64 GB on genoa).
+# check_smoke_outputs.sh asserts: sample_ids == the sample columns of the final
+# VCF (exact match), a non-empty final VCF, and final_cds_rsid_records.
+# Per-filter counts are in stats/{rna_editing,cluster,cds}_filter_counts.tsv and
+# Figure 3 sources in stats/figure3_sources.tsv.
 #
 # Tutorial values measured 2026-11-30 on the FIRST successful full-genome run
 # (SLURM job 29796425; 2 samples SRR28074879/80, 16 CPU / 64 GB genoa, per-job

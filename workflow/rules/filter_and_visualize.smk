@@ -261,20 +261,32 @@ rule remove_rna_editing:
         """
 
 
-# ── Rule 15c: Remove dense variant clusters (RNA-seq artefacts) ──────────────
+# ── Rule 15c: Flag, retain and remove dense SNP clusters (RNA-seq artefacts) ─
 rule filter_clusters:
     """
-    Tags and removes dense variant clusters (>= cluster_size variants
-    within window_size bp) using GATK VariantFiltration.  Clusters are
+    Flags dense SNP clusters (>= cluster_size SNPs within window_size bp) with
+    GATK VariantFiltration and then removes the flagged records.  Clusters are
     common artefacts at mis-spliced junctions and repetitive regions in
     RNA-seq data.
+
+    Two VCFs are written and BOTH are retained (reviewer C-11 / C-13):
+      Final_PASS_noEdit_clusterFlagged.vcf.gz (+ .tbi)
+          every input record, with clustered SNPs carrying FILTER=SnpCluster.
+          Lets users inspect what was removed, or re-select with different
+          criteria, without re-running the workflow.
+      Final_clean.vcf.gz (+ .tbi)
+          PASS-only selection of the flagged VCF (input to annotation).
+    When cluster_filter.enabled is false the flagged VCF is an unflagged copy
+    of the input and Final_clean.vcf.gz contains the same records.
     """
     input:
         vcf = f"{OUTPUT_DIR}/Final_PASS_noEdit.vcf.gz",
         tbi = f"{OUTPUT_DIR}/Final_PASS_noEdit.vcf.gz.tbi"
     output:
-        vcf = f"{OUTPUT_DIR}/Final_clean.vcf.gz",
-        tbi = f"{OUTPUT_DIR}/Final_clean.vcf.gz.tbi",
+        flagged     = f"{OUTPUT_DIR}/Final_PASS_noEdit_clusterFlagged.vcf.gz",
+        flagged_tbi = f"{OUTPUT_DIR}/Final_PASS_noEdit_clusterFlagged.vcf.gz.tbi",
+        vcf    = f"{OUTPUT_DIR}/Final_clean.vcf.gz",
+        tbi    = f"{OUTPUT_DIR}/Final_clean.vcf.gz.tbi",
         counts = f"{OUTPUT_DIR}/stats/cluster_filter_counts.tsv"
     singularity: GATK_CONTAINER
     log: f"{LOG_DIR}/filter_clusters.log"
@@ -282,8 +294,7 @@ rule filter_clusters:
         enabled   = str(config["cluster_filter"].get("enabled", True)).lower(),
         reference = config["reference"]["fasta"],
         window    = config["cluster_filter"]["window_size"],
-        size      = config["cluster_filter"]["cluster_size"],
-        tagged    = f"{OUTPUT_DIR}/Final_PASS_noEdit_tagged.vcf.gz"
+        size      = config["cluster_filter"]["cluster_size"]
     resources:
         mem_mb  = 16384,
         runtime = 60
@@ -297,31 +308,30 @@ rule filter_clusters:
             # SNP-cluster screen: GATK VariantFiltration flags a SNP when
             # >= cluster_size SNPs fall within a window_size-bp window on the
             # JOINT COHORT VCF (SNPs from different individuals can share a
-            # cluster), then PASS-only selection drops the flagged records. This
-            # is a conservative artefact screen; genuine variation can be lost
-            # (reviewer C-11).
+            # cluster). The flagged VCF is KEPT so the removed records can be
+            # inspected or re-selected; PASS-only selection then drops them.
+            # This is a conservative artefact screen; genuine variation can be
+            # lost (reviewer C-11).
             gatk --java-options "-Xmx$(( {resources.mem_mb} - 2048 ))M" VariantFiltration \
                 -R {params.reference} \
                 -V {input.vcf} \
                 --cluster-window-size {params.window} \
                 --cluster-size {params.size} \
-                -O {params.tagged}
-
-            gatk --java-options "-Xmx$(( {resources.mem_mb} - 2048 ))M" SelectVariants \
-                -R {params.reference} \
-                -V {params.tagged} \
-                --exclude-filtered \
-                -O {output.vcf}
-
-            rm -f {params.tagged} {params.tagged}.tbi
+                -O {output.flagged}
         else
-            # Bypass: copy through unchanged. The pre-cluster VCF
-            # Final_PASS_noEdit.vcf.gz is retained (reviewer G-03).
+            # Bypass: the "flagged" VCF is an unflagged copy of the input, so the
+            # retained file set is the same whether or not the screen is enabled.
             gatk --java-options "-Xmx$(( {resources.mem_mb} - 2048 ))M" SelectVariants \
                 -R {params.reference} \
                 -V {input.vcf} \
-                -O {output.vcf}
+                -O {output.flagged}
         fi
+
+        gatk --java-options "-Xmx$(( {resources.mem_mb} - 2048 ))M" SelectVariants \
+            -R {params.reference} \
+            -V {output.flagged} \
+            --exclude-filtered \
+            -O {output.vcf}
 
         n_after=$(set +o pipefail; zcat -f {output.vcf} | grep -vc '^#' || true)
         removed=$(( n_before - n_after ))

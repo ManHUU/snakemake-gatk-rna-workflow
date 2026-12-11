@@ -8,11 +8,22 @@
 #   2. runs the real workflow + containers on that fixture;
 #   3. checks the expected outputs (non-empty final VCF, etc.).
 #
-# Submit with YOUR account/partition (and, if your cluster needs it, load the
-# conda/apptainer modules first - see the MODULE LOADS section below):
+# This is THE documented HPC command for the smoke test. Submit it from the
+# repository root with YOUR account/partition (and, if your cluster needs it,
+# load the conda/apptainer modules first - see the MODULE LOADS section below):
 #
-#   sbatch --account=<your_account> --partition=<your_partition> \
+#   mkdir -p logs        # SLURM does not create the --output directory
+#   sbatch --account="$SLURM_ACCOUNT" --partition="$SLURM_PARTITION" \
 #          workflow/scripts/run_smoke_test.slurm
+#
+# Success = the job ends COMPLETED with exit code 0:0 and the log
+# logs/gatk_smoke_<jobid>.log ends with "SMOKE TEST PASSED". Check with:
+#   sacct -j <jobid> --format=JobID,State,ExitCode,Elapsed,MaxRSS
+#   tail -n 40 logs/gatk_smoke_<jobid>.log
+#
+# The acceptance checks run on the same node only AFTER snakemake has finished,
+# so they never inspect a half-finished run. (Do not use run_smoke_test.sh on a
+# login node: there run.sh self-submits and returns before the work is done.)
 #
 # Optional overrides (export before sbatch, or edit the #SBATCH lines):
 #   HPC_SCRATCH_DIR=/scratch/$USER/gatk   # container cache + temp on fast scratch
@@ -108,23 +119,31 @@ for p in /scratch-local /scratch-shared; do [[ -d "$p" ]] && BIND="${BIND},${p}"
 
 echo "[run] starting workflow (wall-clock timing starts now) ..."
 SECONDS=0
-snakemake \
+if snakemake \
     --snakefile Snakefile \
     --profile workflow/profiles/local \
     --configfile config/smoke/config.yaml \
     --singularity-args "--bind ${BIND}" \
-    --cores "$THREADS"
-echo "[run] workflow finished in ${SECONDS}s of execution (excludes any first-time container pulls)."
+    --cores "$THREADS"; then
+    echo "[run] workflow finished in ${SECONDS}s of execution (excludes any first-time container pulls)."
+else
+    rc=$?
+    echo "[run] workflow FAILED after ${SECONDS}s (snakemake exit $rc)."
+    echo "SMOKE TEST FAILED - the workflow did not complete; see .snakemake/log and logs/."
+    exit "$rc"
+fi
 
-# ── 3. Acceptance checks ─────────────────────────────────────────────────────
+# ── 3. Acceptance checks (only after the workflow has completed) ─────────────
 echo "[check] verifying expected outputs ..."
-bash workflow/scripts/check_smoke_outputs.sh results_smoke config/smoke/expected_checkpoints.tsv
-rc=$?
+if bash workflow/scripts/check_smoke_outputs.sh results_smoke config/smoke/expected_checkpoints.tsv; then
+    rc=0
+else
+    rc=$?
+fi
 
 echo "============================================================"
 if [[ $rc -eq 0 ]]; then
-    echo "SMOKE TEST PASSED. Record the measured counts/timing above into"
-    echo "config/smoke/expected_checkpoints.tsv and the manuscript [MEASURE] cells."
+    echo "SMOKE TEST PASSED."
 else
     echo "SMOKE TEST FAILED - see [FAIL] lines above and logs/ for details."
 fi

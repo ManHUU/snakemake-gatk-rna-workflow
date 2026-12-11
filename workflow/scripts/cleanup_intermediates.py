@@ -8,19 +8,43 @@ intermediate alignment files, inside the path-safety-validated output_dir, and
 only AFTER you have confirmed the required outputs. Deletion is DISABLED by
 default (preview/dry-run); pass --delete to actually remove the previewed files.
 
-Eligible for cleanup (redundant earlier BAM stages, superseded once their
-downstream outputs are validated):
-    {sample}.sorted.bam(.bai)           -> superseded by markdup
-    {sample}.markdup.bam(.bai)          -> superseded by markdup.filtered
-    {sample}.markdup.filtered.bam(.bai) -> superseded by split
-    {sample}.split.bam/.split.bai       -> superseded by BQSR
-    trimmed/{sample}_*.trimmed.fastq    -> regenerable from the archived FASTQs
+WHEN to run it: after the run has completed and you have verified the final
+VCFs + indexes, QC reports, stats/ and provenance (safe stopping point 2). A
+sample's files are only offered for deletion once that sample's per-sample
+calling is complete ({sample}.g.vcf.gz AND .g.vcf.gz.tbi present), so a run that
+is still in progress cannot lose inputs it has not consumed yet.
 
-RETAINED by default (NOT touched here):
-    {sample}.BQSR.bam/.bai             final BAM used for variant calling
-    {sample}.g.vcf.gz(.tbi)            per-sample gVCFs for repeat joint calling
-    Joint_all / Final_PASS / Final_PASS_noEdit / Final_clean / Final_annotated /
-    Final_CDS / Final_CDS_rsID (+ indexes), stats/, plots/, qc/, logs, metrics.
+ELIGIBLE for cleanup (exact patterns, relative to output_dir):
+    {sample}.sorted.bam, {sample}.sorted.bam.bai                 (star_align / index_sorted_bam)
+    {sample}.markdup.bam, {sample}.markdup.bam.bai               (mark_duplicates)
+    {sample}.markdup.filtered.bam, {sample}.markdup.filtered.bam.bai
+                                                                 (filter_standard_contigs / index_filtered_bam)
+    {sample}.split.bam, {sample}.split.bai                       (split_n_cigar_reads)
+    trimmed/{sample}_1.trimmed.fastq, trimmed/{sample}_2.trimmed.fastq   (fastp_trim, paired-end)
+    trimmed/{sample}.trimmed.fastq                               (fastp_trim, single-end)
+
+RETAINED (never touched here):
+    {sample}.BQSR.bam / .BQSR.bai, {sample}.recal_data.table     final BAM used for calling
+    {sample}.g.vcf.gz / .tbi                                     per-sample gVCFs (repeat joint calling)
+    {sample}.Log.final.out, {sample}.markdup_metrics.txt,
+    trimmed/{sample}_fastp.{html,json}, qc/                      QC inputs and reports
+    Joint_all, Final_PASS, Final_PASS_noEdit,
+    Final_PASS_noEdit_clusterFlagged, Final_clean, Final_annotated,
+    Final_CDS, Final_CDS_rsID (.vcf.gz + .tbi)                   all cohort VCFs
+    stats/, plots/, *_healthCheck.html, logs/, config/, sample sheet
+
+WHAT RERUNS after deletion: nothing, as long as the retained files above stay in
+place - Snakemake does not regenerate a missing intermediate when every
+downstream output is present. Deleted files are only rebuilt if a job that
+consumes them must rerun, and then the chain is rebuilt from the earliest
+retained input:
+    * re-running SplitNCigarReads / BQSR / HaplotypeCaller for a sample (changed
+      parameters or code, --forcerun, or a deleted BQSR BAM)  -> fastp_trim ->
+      star_align -> mark_duplicates -> filter_standard_contigs ->
+      split_n_cigar_reads -> ... for that sample, from the raw FASTQs;
+    * re-running star_align (e.g. a new STAR index)          -> fastp_trim first.
+Cohort-level steps (joint genotyping, filtering, annotation) only need the
+retained gVCFs and are unaffected. Keep the raw FASTQs archived.
 
 Samples are read from the sample sheet (config: units, default config/units.tsv),
 the single source of truth used by the workflow — this does NOT glob fastq_dir.
@@ -92,7 +116,22 @@ def main():
     if not samples:
         print(f"No samples found in {units_tsv}; nothing to do.")
         return
-    owned = owned_intermediates(samples, paired)
+
+    # Only offer a sample's intermediates once its per-sample calling finished.
+    ready, pending = [], []
+    for s in samples:
+        gvcf = out / f"{s}.g.vcf.gz"
+        if gvcf.is_file() and (out / f"{s}.g.vcf.gz.tbi").is_file():
+            ready.append(s)
+        else:
+            pending.append(s)
+    for s in pending:
+        print(f"  Skipping {s}: {s}.g.vcf.gz(.tbi) not found - per-sample calling "
+              "is not complete, so its intermediates are still needed.")
+    if not ready:
+        print("No sample has completed per-sample calling; nothing to do.")
+        return
+    owned = owned_intermediates(ready, paired)
 
     targets = pathsafe.cleanup_files(output_dir, allowed_root, project_root,
                                      owned, dry_run=not args.delete)
@@ -110,6 +149,9 @@ def main():
     if not args.delete:
         print(f"\n{len(targets)} file(s), ~{total/1e9:.2f} GB. "
               "Re-run with --delete to remove them.")
+        print("After deletion nothing reruns while the retained BQSR BAMs, gVCFs "
+              "and VCFs stay in place;\nsee the header of this script for what "
+              "is rebuilt if an upstream step must be re-run.")
     else:
         print(f"\n{len(targets)} file(s) deleted.")
 
