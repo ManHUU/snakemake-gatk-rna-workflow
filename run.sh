@@ -13,6 +13,9 @@
 #   bash   run.sh                # local; or self-submits via sbatch on HPC
 #   bash   run.sh --dry-run      # preview the DAG (works on head nodes)
 #   sbatch run.sh                # explicit SLURM submission
+#   bash   run.sh --smoke-test   # installation check on the miniature fixture:
+#                                #   HPC  -> submits workflow/scripts/run_smoke_test.slurm
+#                                #   local-> runs workflow/scripts/run_smoke_test.sh
 #
 # Execution mode is auto-detected: inside a SLURM job → run; with `sbatch` on
 # PATH → submit/plan; otherwise → local. If your local machine has the SLURM
@@ -67,6 +70,15 @@
 # =============================================================================
 
 set -euo pipefail
+
+# ── --smoke-test: strip the flag here; it is dispatched after mode detection ─
+SMOKE=0
+_args=()
+for _a in "$@"; do
+    if [[ "$_a" == "--smoke-test" ]]; then SMOKE=1; else _args+=("$_a"); fi
+done
+set -- ${_args[@]+"${_args[@]}"}
+unset _a _args
 
 # ── Locate and enter the repository root ────────────────────────────────────
 # Note: when SLURM submits a script it copies the file to a spool directory,
@@ -284,6 +296,49 @@ elif command -v sbatch >/dev/null 2>&1; then
     fi
 else
     MODE="local"
+fi
+
+# ── 3b. Smoke test shortcut (bash run.sh --smoke-test) ──────────────────────
+# A thin dispatcher to the two documented smoke-test entry points, so users need
+# one command on every platform. The acceptance checks always run only after
+# the workflow has finished:
+#   * HPC login node -> submits run_smoke_test.slurm, which builds the fixture,
+#     runs the workflow and then the checks inside ONE batch job;
+#   * inside a SLURM allocation -> runs run_smoke_test.slurm in place;
+#   * local machine -> runs run_smoke_test.sh in the foreground.
+if [[ "$SMOKE" == "1" ]]; then
+    case "$MODE" in
+    slurm-submit|slurm-plan)
+        if [[ "$DRY" == "1" ]]; then
+            echo "Smoke test dry run (plans locally, submits nothing):"
+            exec env FORCE_LOCAL=1 bash workflow/scripts/run_smoke_test.sh "$@"
+        fi
+        if [[ -z "${SLURM_ACCOUNT:-}" || -z "${SLURM_PARTITION:-}" ]]; then
+            echo "ERROR: please export SLURM_ACCOUNT and SLURM_PARTITION first (see Step 3)."
+            exit 1
+        fi
+        mkdir -p logs
+        jid=$(sbatch --parsable \
+                --chdir="$(pwd)" \
+                --account="$SLURM_ACCOUNT" \
+                --partition="$SLURM_PARTITION" \
+                --export=ALL \
+                workflow/scripts/run_smoke_test.slurm)
+        jid="${jid%%;*}"
+        echo "Submitted smoke test as SLURM job $jid (workflow/scripts/run_smoke_test.slurm)."
+        echo "It has passed when the job ends COMPLETED with exit code 0:0 and the log"
+        echo "ends with \"SMOKE TEST PASSED\":"
+        echo "  sacct -j $jid --format=JobID,State,ExitCode,Elapsed,MaxRSS"
+        echo "  tail -n 40 logs/gatk_smoke_${jid}.log"
+        exit 0
+        ;;
+    slurm-job)
+        exec bash workflow/scripts/run_smoke_test.slurm
+        ;;
+    local)
+        exec env FORCE_LOCAL=1 bash workflow/scripts/run_smoke_test.sh "$@"
+        ;;
+    esac
 fi
 
 # ── 4. Run ──────────────────────────────────────────────────────────────────

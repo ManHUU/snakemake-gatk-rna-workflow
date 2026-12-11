@@ -37,6 +37,8 @@ if command -v sbatch >/dev/null 2>&1 && [[ -z "${SLURM_JOB_ID:-}" && -z "${FORCE
 ERROR: this looks like a SLURM login/submit node (sbatch is on PATH and you are
        not inside a job). On a cluster, submit the smoke test as one batch job:
 
+         bash run.sh --smoke-test          # shortcut; submits the line below
+         # or directly:
          mkdir -p logs
          sbatch --account="$SLURM_ACCOUNT" --partition="$SLURM_PARTITION" \
                 workflow/scripts/run_smoke_test.slurm

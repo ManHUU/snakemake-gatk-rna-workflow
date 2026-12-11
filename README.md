@@ -146,6 +146,14 @@ chr22 fixture, runs the real rules and containers on it, and checks the outputs
 (including that the final VCF contains exactly the two expected sample IDs):
 
 ```bash
+bash run.sh --smoke-test
+```
+
+This submits `workflow/scripts/run_smoke_test.slurm` with your `SLURM_ACCOUNT` /
+`SLURM_PARTITION` and prints the job ID. It is equivalent to submitting the batch
+script directly:
+
+```bash
 mkdir -p logs        # SLURM does not create the --output directory itself
 sbatch --account="$SLURM_ACCOUNT" --partition="$SLURM_PARTITION" \
        workflow/scripts/run_smoke_test.slurm
@@ -159,9 +167,10 @@ sacct -j <jobid> --format=JobID,State,ExitCode,Elapsed,MaxRSS
 tail -n 40 logs/gatk_smoke_<jobid>.log
 ```
 
-> Use the `.slurm` entry point on a cluster. `run_smoke_test.sh` is the
-> non-Slurm wrapper; on a login node it refuses to start, because there `run.sh`
-> self-submits and returns before the workflow has finished.
+> On a cluster, use `bash run.sh --smoke-test` or the `.slurm` script.
+> `run_smoke_test.sh` is the non-Slurm wrapper; on a login node it refuses to
+> start, because there `run.sh` self-submits and returns before the workflow has
+> finished.
 
 **8. Run** — self-submits an orchestrator job that scatters the per-rule jobs:
 
@@ -236,7 +245,7 @@ bash run.sh --dry-run
 **6. (optional) Smoke test** — runs in the foreground and checks outputs when done:
 
 ```bash
-bash workflow/scripts/run_smoke_test.sh
+bash run.sh --smoke-test      # = bash workflow/scripts/run_smoke_test.sh
 ```
 
 **7. Run** — uses 8 cores by default (change in `workflow/profiles/local/config.yaml`):
