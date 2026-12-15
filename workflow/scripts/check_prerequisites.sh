@@ -4,7 +4,7 @@
 #
 # Inspects HOST readiness for the GATK RNA-seq workflow and reports PASS / WARN
 # / FAIL for each check. It only inspects and reports — it installs nothing and
-# runs no pipeline step. (The separate smoke test, workflow/scripts/run_smoke_test.sh,
+# runs no pipeline step. (The separate smoke test, bash run.sh --smoke-test,
 # demonstrates real container/workflow EXECUTION on a miniature fixture.)
 #
 # Checks:

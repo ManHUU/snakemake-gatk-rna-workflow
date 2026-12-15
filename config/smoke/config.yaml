@@ -7,11 +7,14 @@
 # (containers, references, execution, non-empty variant output) in minutes
 # rather than the multi-day full-genome tutorial.
 #
-# It is applied ON TOP of config/config.yaml via:
-#   bash run.sh --configfile config/smoke/config.yaml
-# so only the keys that differ from the tutorial are overridden here. Build the
-# fixture first with:  bash workflow/scripts/make_smoke_fixture.sh
-# or simply run:        bash workflow/scripts/run_smoke_test.sh
+# Run it from the repository root with:
+#   bash run.sh --smoke-test
+# On a Slurm cluster this submits workflow/scripts/run_smoke_test.slurm as one
+# batch job; on a machine without Slurm it runs in the foreground. Either way it
+# builds the fixture if needed, runs the workflow, then checks the outputs.
+#
+# This file is applied ON TOP of config/config.yaml (--configfile), so only the
+# keys that differ from the tutorial are overridden here.
 # =============================================================================
 
 # Sample sheet for the fixture. The pipeline reads samples + FASTQ paths from

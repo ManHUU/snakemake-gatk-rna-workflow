@@ -147,4 +147,4 @@ echo
 echo "Smoke fixture ready."
 echo "  reference : $OUT/"
 echo "  reads     : $FQ_OUT/"
-echo "Next: bash workflow/scripts/run_smoke_test.sh"
+echo "Next: bash run.sh --smoke-test"

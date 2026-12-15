@@ -167,6 +167,9 @@ sacct -j <jobid> --format=JobID,State,ExitCode,Elapsed,MaxRSS
 tail -n 40 logs/gatk_smoke_<jobid>.log
 ```
 
+> The first run also builds the chr22 fixture, which can take a few hours; later
+> runs reuse it (about 17 minutes in the tested HPC run).
+>
 > On a cluster, use `bash run.sh --smoke-test` or the `.slurm` script.
 > `run_smoke_test.sh` is the non-Slurm wrapper; on a login node it refuses to
 > start, because there `run.sh` self-submits and returns before the workflow has
@@ -201,7 +204,8 @@ bash run.sh --report report.html
 > The protocol is validated on Linux Slurm clusters (track A). The same entry
 > point can run everything on one Linux machine, but runtime and memory have not
 > been benchmarked in this mode; the STAR alignment step alone peaked at 66.5 GiB
-> in the tested HPC run, so a workstation needs well over 64 GB of RAM.
+> in the tested HPC run, so a workstation needs well over 64 GiB of RAM (at least
+> 96 GiB recommended).
 
 **1. Clone the release:**
 
@@ -471,7 +475,6 @@ flowchart TD
 │       ├── check_smoke_outputs.sh     # Smoke-test acceptance checks
 │       ├── make_resource_manifest.sh  # Writes resources/resource_manifest.tsv
 │       ├── cleanup_intermediates.py   # Explicit, preview-first intermediate cleanup
-│       ├── plot_figure3_tstv.py       # Manuscript Figure 3 E–F from stats/ts_tv.tsv
 │       └── visualize_variants.py      # Variant visualization script
 ├── docs/provenance/                   # Resource manifest of the tested run
 ├── resources/                         # Reference files (not tracked by git)
@@ -794,8 +797,8 @@ Common culprits, in rough order of frequency:
   line at the top of `run.sh`.
 - **Out-of-memory on an outlier sample.** The five GATK per-sample rules
   (`mark_duplicates`, `split_n_cigar_reads`, `base_recalibrator`, `apply_BQSR`,
-  `haplotype_caller`) auto-escalate `mem_mb` and `runtime` over three retry
-  attempts; extreme inputs can still exceed the third attempt's ceiling.
+  `haplotype_caller`) and the two STAR rules auto-escalate `mem_mb` and `runtime`
+  over three attempts (the first plus two retries); extreme inputs can still exceed the third attempt's ceiling.
 - **Node failure.** Snakemake re-queues failed jobs per `restart-times` in
   `workflow/profiles/slurm/config.yaml`.
 - **Local terminal disconnected.** Wrap long local runs in `screen` or `tmux`

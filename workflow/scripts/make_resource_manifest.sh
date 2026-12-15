@@ -43,6 +43,7 @@ naming() {  # report chromosome naming of the first record of a FASTA/GTF/BED/VC
         *.fa|*.fasta) awk '/^>/{print ($0 ~ /^>chr/)?"chr-prefixed":"no-chr-prefix"; exit}' "$f" ;;
         *.gtf)        awk '!/^#/{print ($1 ~ /^chr/)?"chr-prefixed":"no-chr-prefix"; exit}' "$f" ;;
         *.bed)        awk '{print ($1 ~ /^chr/)?"chr-prefixed":"no-chr-prefix"; exit}' "$f" ;;
+        *.vcf.gz)     { zcat "$f" 2>/dev/null || true; } | awk '!/^#/{print ($1 ~ /^chr/)?"chr-prefixed":"no-chr-prefix"; exit}' ;;
         *.vcf)        awk '!/^#/{print ($1 ~ /^chr/)?"chr-prefixed":"no-chr-prefix"; exit}' "$f" ;;
         *)            echo "unknown" ;;
     esac

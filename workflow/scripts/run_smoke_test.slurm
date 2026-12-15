@@ -29,6 +29,9 @@
 #   HPC_SCRATCH_DIR=/scratch/$USER/gatk   # container cache + temp on fast scratch
 #   SMOKE_CONTIG=chr22                    # fixture contig
 #   SMOKE_MAX_INPUT_PAIRS=5000000         # read pairs sliced per sample before align
+#
+# The time limit covers the FIRST run, which also builds the fixture (over 2 h on
+# one 16-thread test machine). Later runs reuse it and need only the workflow time.
 # =============================================================================
 #SBATCH --job-name=gatk_smoke
 #SBATCH --output=logs/gatk_smoke_%j.log
@@ -36,7 +39,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
-#SBATCH --time=03:00:00
+#SBATCH --time=06:00:00
 
 set -euo pipefail
 
